@@ -1,4 +1,6 @@
-/** 请求基础层：baseURL、trace_id、错误映射。 */
+/** 请求基础层：baseURL、trace_id、访客 ID、错误映射。 */
+
+import { getVisitorId } from "./visitor";
 
 export const BASE = import.meta.env.VITE_API_BASE ?? "";
 
@@ -72,6 +74,9 @@ export async function request(
   const headers = new Headers(init.headers);
   if (!headers.has("X-Trace-Id")) {
     headers.set("X-Trace-Id", newTraceId());
+  }
+  if (!headers.has("X-Visitor-Id")) {
+    headers.set("X-Visitor-Id", getVisitorId());
   }
 
   const response = await fetch(BASE + path, { ...init, headers });

@@ -57,7 +57,7 @@ def _record_usage(response: Any) -> None:
             price_input_per_1m=s.chat_price_input_per_1m,
             price_output_per_1m=s.chat_price_output_per_1m,
         )
-    except Exception:  # noqa: BLE001 - 成本统计失败不影响业务
+    except Exception:
         logger.debug("记录 LLM 用量失败", exc_info=True)
 
 

@@ -476,6 +476,7 @@ async def run_turn(
     conversation_id: int | None,
     trace_id: str,
     *,
+    user_id: str | None = None,
     client_message_id: str | None = None,
     selected_action: dict | None = None,
     graph: Any | None = None,
@@ -496,9 +497,9 @@ async def run_turn(
     if len(text) > MAX_MESSAGE_CHARS:
         raise ChatError("invalid_arg", f"消息过长（上限 {MAX_MESSAGE_CHARS} 字）")
 
-    # Ch02 没有登录体系；订单归属校验需要一个固定的演示身份。
-    # Ch06 接真实鉴权后改成从请求里取登录用户。
-    user_id = get_settings().demo_user_id
+    # 身份由调用方传入（main.py 从 X-Visitor-Id 解析）；直接调 run_turn
+    # （测试/脚本）时退回演示身份。
+    user_id = user_id or get_settings().demo_user_id
     if conversation_id is None:
         cid = await create_conversation(user_id, session=session)
     else:

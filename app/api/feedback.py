@@ -12,14 +12,14 @@
 import logging
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.chat import ChatError, conversation_access
-from app.config import get_settings
 from app.core.fallback import record_low_conf
+from app.core.identity import user_id_from_header
 from app.db.models import LowConfQuestion, Message
 from app.db.session import get_session
 
@@ -75,11 +75,12 @@ async def _question_for(
 async def feedback(
     req: FeedbackRequest,
     session: SessionDep,
+    x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
 ) -> dict:
     try:
         await conversation_access(
             req.conversation_id,
-            user_id=get_settings().demo_user_id,
+            user_id=user_id_from_header(x_visitor_id),
             session=session,
         )
     except ChatError as exc:

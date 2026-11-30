@@ -16,7 +16,6 @@ import threading
 import time
 from collections import deque
 from datetime import date
-from typing import Optional
 
 _lock = threading.Lock()
 
@@ -27,7 +26,7 @@ _cost_day: str = date.today().isoformat()
 _cost_yuan: float = 0.0
 
 
-def client_ip(forwarded_for: Optional[str], peer_host: Optional[str]) -> str:
+def client_ip(forwarded_for: str | None, peer_host: str | None) -> str:
     """取真实客户端 IP。
 
     线上链路：浏览器 → Caddy → frontend nginx → backend。
@@ -41,7 +40,7 @@ def client_ip(forwarded_for: Optional[str], peer_host: Optional[str]) -> str:
     return peer_host or "unknown"
 
 
-def rate_limited(ip: str, limit_per_minute: int, *, now: Optional[float] = None) -> Optional[float]:
+def rate_limited(ip: str, limit_per_minute: int, *, now: float | None = None) -> float | None:
     """滑动窗口限流。返回 None 表示放行，否则返回建议的 Retry-After 秒数。
 
     limit_per_minute <= 0 表示关闭限流。

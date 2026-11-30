@@ -6,6 +6,7 @@
  * 2. 把 `data: {...}\n\n` 解析成帧，交给上层 reducer。
  */
 import { BASE, errorForStatus, newTraceId } from "./base";
+import { getVisitorId } from "./visitor";
 
 export type ChatFrame = {
   event?: string;
@@ -29,6 +30,7 @@ export async function sendChat(options: SendChatOptions): Promise<void> {
     headers: {
       "Content-Type": "application/json",
       "X-Trace-Id": newTraceId(),
+      "X-Visitor-Id": getVisitorId(),
     },
     body: JSON.stringify({
       message: options.message,

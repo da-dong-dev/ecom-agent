@@ -10,7 +10,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from openai import APITimeoutError
 from pydantic import BaseModel, Field
@@ -22,6 +22,7 @@ from app.api.feedback import router as feedback_router
 from app.api.review import router as review_router
 from app.config import get_settings, validate_or_die
 from app.core import limits as limit_guard
+from app.core.identity import user_id_from_header
 from app.core.kb_version import current_kb_version
 from app.core.logging import new_trace_id, setup_logging, trace_id_var
 
@@ -135,7 +136,10 @@ async def meta() -> dict:
 
 
 @app.post("/api/chat")
-async def chat(req: ChatRequest) -> StreamingResponse:
+async def chat(
+    req: ChatRequest,
+    x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
+) -> StreamingResponse:
     """跑一轮对话，以 SSE 输出。
 
     帧顺序：`ack → route → delta → citations → actions → done`；
@@ -144,9 +148,10 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     **不把内部异常信息透给用户**——只给一句标准话术，细节进日志（带 trace_id）。
     """
     # 会话归属必须在 SSE 建立之前判断：状态码一旦发出，后面只能回 error 帧。
+    user_id = user_id_from_header(x_visitor_id)
     try:
         await conversation_access(
-            req.conversation_id, user_id=get_settings().demo_user_id
+            req.conversation_id, user_id=user_id
         )
     except ChatError as exc:
         raise HTTPException(status_code=404, detail="Not Found") from exc
@@ -159,6 +164,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
                 req.message,
                 req.conversation_id,
                 trace_id,
+                user_id=user_id,
                 client_message_id=req.client_message_id,
                 selected_action=req.selected_action,
             ):
