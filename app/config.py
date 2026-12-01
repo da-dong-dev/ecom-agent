@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Ch09：人工审核 API。会写 FAQ，默认关闭；本地演示/审核时再打开。
     enable_review_api: bool = False
 
+    # Harness：trace 查询 API（内部排障）。默认关闭，attrs 会脱敏后再返回。
+    enable_trace_api: bool = False
+
     # —— 公开演示的成本保护 ——
     # 按真实 IP 的滑动窗口限流（次/分钟）；0 = 关闭
     chat_rate_limit_per_minute: int = 20

@@ -20,6 +20,7 @@ from app.api.conversations import router as conversations_router
 from app.api.eval import router as eval_router
 from app.api.feedback import router as feedback_router
 from app.api.review import router as review_router
+from app.api.traces import router as traces_router
 from app.config import get_settings, validate_or_die
 from app.core import limits as limit_guard
 from app.core.identity import user_id_from_header
@@ -41,6 +42,7 @@ app.include_router(eval_router)
 app.include_router(conversations_router)
 app.include_router(feedback_router)
 app.include_router(review_router)
+app.include_router(traces_router)
 
 
 # 会消耗 LLM 额度的入口；限流和预算只保护这些路径，
