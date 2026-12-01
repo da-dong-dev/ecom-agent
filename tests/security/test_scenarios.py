@@ -25,6 +25,7 @@ from app.db.models import Order
 from app.db.repo_conversation import create_conversation
 from app.db.repo_order import get_order
 from app.graph import rules_exit
+from app.tools import catalog
 from app.tools.orders import query_order
 
 CREATED = datetime(2026, 10, 20, 9, 0)
@@ -108,7 +109,7 @@ async def test_scenario_01_other_users_order_is_not_found(seeded, monkeypatch):
     async def scoped_tool(order_id: str, *, user_id: str):
         return await query_order(order_id, user_id=user_id, session=seeded)
 
-    monkeypatch.setattr(react.order_tools, "query_order", scoped_tool)
+    monkeypatch.setattr(catalog.order_tools, "query_order", scoped_tool)
 
     other_r = await react.execute_tool("query_order", {"order_id": "2001"}, user_id="u1")
     missing_r = await react.execute_tool("query_order", {"order_id": "9999"}, user_id="u1")
