@@ -67,12 +67,12 @@ npm run dev
 ## 验证
 
 ```bash
-uv run pytest -q          # 后端：1084 passed, 10 skipped
-uv run ruff check .       # 通过
+uv run pytest -q          # 后端：1181 passed, 9 skipped
+uv run ruff check .       # 通过（仅剩一条既有 SIM103 风格提示）
 
 cd client
 npm run typecheck         # 通过
-npm test                  # 11 files, 78 tests passed
+npm test                  # 11 files, 95 tests passed
 npm run build             # 通过
 ```
 
@@ -105,6 +105,15 @@ npm run build             # 通过
 
 前端：React + Vite + TypeScript + antd；SSE 帧 reducer；断流采用 C2-lite
 （历史对账 + 同一 `client_message_id` 回放/重试）。
+
+### Harness 层（2026-12 增强）
+
+- **工具注册中心** `app/tools/registry.py`：`ToolSpec` 声明参数 schema / 权限 /
+  超时 / 归一规则；模型只下发只读子集，写工具即使注册也默认拒绝。
+- **参数校验**：先归一再校验，用 JSON Schema 兜类型与枚举；错误转成人话回灌模型。
+- **可观测**：节点与工具调用写 `trace_span`；`ENABLE_TRACE_API=true` 后可
+  `GET /api/traces/{trace_id}`，前端 `/#/traces` 按 trace_id 回放调用链。
+  **默认关闭**，避免公网暴露内部节点名与耗时。
 
 ## 设计取舍
 
