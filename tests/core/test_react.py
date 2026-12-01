@@ -1,6 +1,7 @@
 """只读 ReAct harness：收敛、步数封顶、错误回灌、白名单、参数归一、结果截断。"""
 from app.core import react
 from app.core.llm import ToolCall, ToolChatReply
+from app.tools import catalog
 from app.tools.orders import ToolResult
 
 
@@ -149,7 +150,7 @@ async def test_execute_drops_user_id_and_normalizes(monkeypatch):
         seen["spec"] = spec
         return ToolResult(True, None, {})
 
-    monkeypatch.setattr(react.order_tools, "query_stock", fake_stock)
+    monkeypatch.setattr(catalog.order_tools, "query_stock", fake_stock)
 
     result = await react.execute_tool(
         "query_stock",
@@ -175,7 +176,7 @@ async def test_int_field_is_clamped(monkeypatch):
         seen["top_k"] = top_k
         return []
 
-    monkeypatch.setattr(react, "search_kb", fake_search)
+    monkeypatch.setattr(catalog, "search_kb", fake_search)
 
     await react.execute_tool(
         "search_kb", {"query": "退货", "top_k": 99}, user_id="u1"
@@ -191,7 +192,7 @@ async def test_bad_int_field_uses_default(monkeypatch):
         seen["top_k"] = top_k
         return []
 
-    monkeypatch.setattr(react, "search_kb", fake_search)
+    monkeypatch.setattr(catalog, "search_kb", fake_search)
 
     await react.execute_tool(
         "search_kb", {"query": "退货", "top_k": "abc"}, user_id="u1"
@@ -212,13 +213,13 @@ async def test_unknown_tool():
 
 
 def test_amount_is_converted_to_text():
-    assert react._with_amount_text({"amount": 124900}) == {
+    assert catalog._with_amount_text({"amount": 124900}) == {
         "amount_text": "1249.00 元"
     }
 
 
 def test_price_rows_are_converted_to_text():
-    out = react._with_price_text({"rows": [{"price": 129900, "stock": 42}]})
+    out = catalog._with_price_text({"rows": [{"price": 129900, "stock": 42}]})
     assert out["rows"][0] == {"price_text": "1299.00 元", "stock": 42}
 
 

@@ -20,6 +20,7 @@ from app.db.repo_conversation import (
 )
 from app.db.repo_order import get_coupons, get_order, get_tracking, list_user_orders
 from app.graph import rules_exit
+from app.tools import catalog
 from app.tools.orders import query_logistics, query_order
 
 CREATED = datetime(2026, 10, 20, 9, 0)
@@ -105,7 +106,7 @@ async def test_react_executor_other_user_is_not_found(seeded, monkeypatch):
     async def scoped(order_id: str, *, user_id: str):
         return await query_order(order_id, user_id=user_id, session=seeded)
 
-    monkeypatch.setattr(react.order_tools, "query_order", scoped)
+    monkeypatch.setattr(catalog.order_tools, "query_order", scoped)
 
     result = await react.execute_tool(
         "query_order", {"order_id": "2001"}, user_id="u1"
