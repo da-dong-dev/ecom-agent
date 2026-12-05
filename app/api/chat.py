@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core import slot_fill
+from app.core.confirm import ACTION_TICKET, verify_action
 from app.core.history import load_window, save_assistant_message, save_user_message
 from app.core.lock import BusyError, conversation_lock
 from app.core.output_guard import guard_answer, output_context
@@ -55,6 +56,7 @@ from app.db.repo_message import (
     get_reply_by_client_message_id,
     get_user_message_by_client_id,
 )
+from app.db.repo_ticket import create_ticket_idempotent
 from app.db.session import session_scope
 from app.graph.build import build_graph
 from app.graph.nodes import human_exit
@@ -609,6 +611,100 @@ async def _run_turn_locked(
             "route": "human",
             "intent": "其他",
             **await human_exit({}),
+        }
+        decision = decide_flow(final, parked=flow)
+        async for frame in _finalize_answer(
+            cid=cid,
+            trace_id=trace_id,
+            final=final,
+            decision=decision,
+            client_message_id=client_message_id,
+            capture=capture,
+            session=session,
+            turn_start=utcnow(),
+            wall_start=time.perf_counter(),
+            last_progress=None,
+        ):
+            yield frame
+        return
+
+    # Ch10：用户点击「创建工单」= 结构化确认动作。验签后直接落库，不跑图。
+    if (selected_action or {}).get("type") == "confirm_ticket":
+        action_started = utcnow()
+        token = selected_action.get("token")
+        payload = verify_action(token) if isinstance(token, str) else None
+        valid = bool(
+            payload
+            and payload.get("act") == ACTION_TICKET
+            and payload.get("uid") == user_id
+            and payload.get("cid") == cid
+            and payload.get("rid")
+        )
+
+        ticket = None
+        duplicate = False
+        if valid:
+            try:
+                ticket, duplicate = await create_ticket_idempotent(
+                    conversation_id=cid,
+                    user_id=user_id,
+                    ticket_type=str(payload.get("ticket_type") or "投诉"),
+                    description=str(payload.get("description") or "")[:200],
+                    order_id=(
+                        str(payload["order_id"]) if payload.get("order_id") else None
+                    ),
+                    request_id=str(payload["rid"]),
+                    session=session,
+                )
+            except (NotFound, ValueError):
+                valid = False
+
+        await record_span(
+            trace_id=trace_id,
+            name="action:confirm",
+            start_at=action_started,
+            end_at=utcnow(),
+            attrs={
+                "action": "create_ticket",
+                "request_id": (payload or {}).get("rid"),
+                "ok": valid,
+                "duplicate": duplicate,
+            },
+        )
+
+        if valid and ticket is not None:
+            answer = (
+                f"该工单已经创建（#{ticket.id}），无需重复提交。"
+                if duplicate
+                else f"已为您创建工单 #{ticket.id}（{ticket.ticket_type}），人工客服会尽快跟进。"
+            )
+        else:
+            answer = "确认已过期或无效，请重新发起。"
+
+        user_message_id = await save_user_message(
+            cid,
+            text or None,
+            client_message_id=client_message_id,
+            meta={"selected_action": selected_action},
+            session=session,
+        )
+        yield {
+            "event": "ack",
+            "conversation_id": cid,
+            "user_message_id": user_message_id,
+        }
+        yield {
+            "event": "route",
+            "route": "human",
+            "intent": "投诉",
+            "resumed": False,
+        }
+        final = {
+            "route": "human",
+            "intent": "投诉",
+            "answer": answer,
+            "actions": [],
+            "is_placeholder": False,
         }
         decision = decide_flow(final, parked=flow)
         async for frame in _finalize_answer(

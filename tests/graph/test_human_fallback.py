@@ -107,3 +107,27 @@ async def test_uses_resolved_query_first():
 async def test_empty_query_falls_to_unknown():
     result = await fallback_exit({})
     assert result["answer"] == UNKNOWN_REPLY
+
+
+async def test_human_exit_offers_ticket_confirmation():
+    """投诉场景：确认前只给动作，不建工单。"""
+    from app.core.confirm import verify_action
+
+    result = await human_exit(
+        {
+            "raw_query": "订单1002等了三天没人管，我要投诉",
+            "user_id": "u1",
+            "conversation_id": 7,
+        }
+    )
+
+    assert {"type": "transfer_human"} in result["actions"]
+    action = next(a for a in result["actions"] if a["type"] == "confirm_ticket")
+    assert action["preview"]["ticket_type"] == "投诉"
+    assert action["preview"]["order_id"] == "1002"
+
+    payload = verify_action(action["token"])
+    assert payload is not None
+    assert payload["uid"] == "u1"
+    assert payload["cid"] == 7
+    assert payload["act"] == "create_ticket"

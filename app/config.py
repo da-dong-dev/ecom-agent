@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     # Harness：trace 查询 API（内部排障）。默认关闭，attrs 会脱敏后再返回。
     enable_trace_api: bool = False
 
+    # Ch10 写操作：确认令牌签名密钥 + 有效期（秒）
+    # 生产必须换成随机长串；默认值只用于本地/测试。
+    confirm_token_secret: str = "dev-confirm-secret-change-me"
+    confirm_token_ttl: int = 600
+    # 关闭后 D 出口不再生成建单动作（回退开关）
+    enable_write_actions: bool = True
+
     # —— 公开演示的成本保护 ——
     # 按真实 IP 的滑动窗口限流（次/分钟）；0 = 关闭
     chat_rate_limit_per_minute: int = 20
@@ -92,6 +99,7 @@ class Settings(BaseSettings):
             "kb_version": self.kb_version,
             "rate_limit_per_minute": self.chat_rate_limit_per_minute,
             "daily_cost_limit_yuan": self.daily_cost_limit_yuan,
+            "write_actions": "on" if self.enable_write_actions else "off",
             "chat_api_key": "<set>" if self.chat_api_key else "<unset>",
             "langfuse": "on" if all(
                 (self.langfuse_public_key, self.langfuse_secret_key, self.langfuse_base_url)

@@ -1245,3 +1245,96 @@ def test_http_invalid_arg_keeps_readable_message(client, spans, monkeypatch):
     frames = _sse_frames(client.post("/api/chat", json={"message": "x"}).text)
     assert frames[0]["code"] == "invalid_arg"
     assert frames[0]["message"] == "消息不能为空"
+
+
+# ── Ch10：创建工单确认 ──────────────────────────────────────
+
+
+async def test_confirm_ticket_creates_one_ticket(session):
+    from app.config import get_settings
+    from app.core.confirm import sign_action
+
+    cid = await create_conversation("u1", session=session)
+    token = sign_action(
+        {
+            "act": "create_ticket",
+            "uid": "u1",
+            "cid": cid,
+            "ticket_type": "投诉",
+            "order_id": "1002",
+            "description": "等了三天没人管",
+        },
+        secret=get_settings().confirm_token_secret,
+    )
+
+    out = [
+        f
+        async for f in run_turn(
+            "创建工单",
+            cid,
+            "t-1",
+            selected_action={"type": "confirm_ticket", "token": token},
+            session=session,
+        )
+    ]
+
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "已为您创建工单" in answer
+
+    tickets = (await session.execute(select(Ticket))).scalars().all()
+    assert len(tickets) == 1
+    assert tickets[0].ticket_type == "投诉"
+    assert tickets[0].order_id == "1002"
+
+
+async def test_confirm_ticket_is_idempotent(session):
+    from app.config import get_settings
+    from app.core.confirm import sign_action
+
+    cid = await create_conversation("u1", session=session)
+    token = sign_action(
+        {
+            "act": "create_ticket",
+            "uid": "u1",
+            "cid": cid,
+            "ticket_type": "投诉",
+            "description": "x",
+        },
+        secret=get_settings().confirm_token_secret,
+    )
+
+    for _ in range(2):
+        out = [
+            f
+            async for f in run_turn(
+                "创建工单",
+                cid,
+                "t-1",
+                selected_action={"type": "confirm_ticket", "token": token},
+                session=session,
+            )
+        ]
+        answer = next(f["delta"] for f in out if "delta" in f)
+
+    assert "已经创建" in answer
+    tickets = (await session.execute(select(Ticket))).scalars().all()
+    assert len(tickets) == 1
+
+
+async def test_confirm_ticket_rejects_bad_token(session):
+    cid = await create_conversation("u1", session=session)
+
+    out = [
+        f
+        async for f in run_turn(
+            "创建工单",
+            cid,
+            "t-1",
+            selected_action={"type": "confirm_ticket", "token": "bad"},
+            session=session,
+        )
+    ]
+
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "确认已过期或无效" in answer
+    assert (await session.execute(select(Ticket))).scalars().all() == []

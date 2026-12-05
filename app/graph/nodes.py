@@ -4,7 +4,9 @@
 节点名出现在 trace / 边 / 路由表 / SSE 帧里，是**跨章不变的契约**；
 函数体则在后续章节被整体替换（知识变子图、规则变 8 状态流水线）。
 """
+from app.config import get_settings
 from app.core import coref
+from app.core.confirm import ACTION_TICKET, sign_action
 from app.core.llm import LLMFormatError, structured_call
 from app.core.prompts import (
     INTENT_PARAMETERS,
@@ -13,6 +15,7 @@ from app.core.prompts import (
 )
 from app.core.tracer import record_span
 from app.db.models import utcnow
+from app.graph.params import extract_order_id
 from app.graph.routing import (
     DEFAULT_INTENT,
     FALLBACK_ROUTE,
@@ -134,15 +137,48 @@ async def classify_intent(state: ConversationState) -> dict:
 
 
 async def human_exit(state: ConversationState) -> dict:
-    """D 转人工：安慰 + 告知已转接，并给出 `transfer_human` 动作。
+    """D 转人工：话术 + `transfer_human`，投诉场景再给一个「创建工单」确认动作。
 
-    **本章不建工单**——`create_ticket` 在 Ch04（P4-3）。现在只负责"把话说好 + 通知前端"。
-
-    不打印工单号、不承诺处理时效：没有工单，就没有可承诺的东西。
+    写操作由用户点击确认后才执行（Ch10）：
+    - 动作里只带签名令牌和预览，**不建工单**；
+    - 直接「转人工」短路（state 为空）不生成建单动作；
+    - 关掉 `ENABLE_WRITE_ACTIONS` 可回退到只转人工。
     """
+    query = (state.get("raw_query") or state.get("resolved_query") or "").strip()
+    actions: list[dict] = [{"type": "transfer_human"}]
+
+    user_id = state.get("user_id")
+    conversation_id = state.get("conversation_id")
+    if get_settings().enable_write_actions and user_id and conversation_id:
+        order_id = state.get("order_id") or extract_order_id(query)
+        ticket_type = "投诉"
+        description = (query or "用户请求转人工")[:200]
+        token = sign_action(
+            {
+                "act": ACTION_TICKET,
+                "uid": user_id,
+                "cid": conversation_id,
+                "ticket_type": ticket_type,
+                "order_id": order_id,
+                "description": description,
+            }
+        )
+        actions.insert(
+            0,
+            {
+                "type": "confirm_ticket",
+                "token": token,
+                "preview": {
+                    "ticket_type": ticket_type,
+                    "order_id": order_id,
+                    "description": description,
+                },
+            },
+        )
+
     return {
         "answer": "已为您转接人工客服，请稍候。人工客服会尽快与您联系。",
-        "actions": [{"type": "transfer_human"}],
+        "actions": actions,
         "is_placeholder": False,
     }
 

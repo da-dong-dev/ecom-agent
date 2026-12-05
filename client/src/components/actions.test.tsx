@@ -18,6 +18,21 @@ describe("ActionBar", () => {
     expect(onAction).toHaveBeenCalledWith({ type: "transfer_human" });
   });
 
+
+  it("emits confirm_ticket with the signed token", () => {
+    const onAction = vi.fn();
+    const action = {
+      type: "confirm_ticket",
+      token: "signed-token",
+      preview: { ticket_type: "投诉", order_id: "1002" },
+    };
+    render(<ActionBar actions={[action]} onAction={onAction} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "创建工单" }));
+
+    expect(onAction).toHaveBeenCalledWith(action);
+  });
+
   it("emits select_order with the chosen order id", () => {
     const onAction = vi.fn();
     render(

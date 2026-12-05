@@ -1,0 +1,95 @@
+# Ch10 设计：写操作闭环（确认 → 执行 → 幂等 → 审计）
+
+> 2026-12-06。状态：Phase 1（create_ticket）已实施；Phase 2（submit_refund）待做。
+> 上游：D10（写操作需确认）、D11（request_id 幂等）、D12（写操作不重试）。
+> 范围：Phase 1 `create_ticket`（转人工/投诉建工单）；Phase 2 `submit_refund`（退款提交）。
+
+---
+
+## 1. 为什么做
+
+- 当前只有只读工具；转人工只发话术 + `transfer_human` 动作，没有工单，客服接手后没有上下文；
+- 退款链路停在「算出可退金额」，没有真正提交；
+- 面试里「Agent 怎么安全执行写操作」目前只能讲设计。
+
+## 2. 核心决策
+
+| 问题 | 决策 | 理由 |
+|---|---|---|
+| 模型能否看到写工具 | **不能** | `model_tools()` 只下发只读；写工具不在 catalog |
+| 写操作怎么触发 | 确定性出口生成动作 → 用户点击确认 → 执行 | 模型不参与写调用，避免幻觉 |
+| 确认令牌 | **HMAC 签名令牌**，10 分钟过期，绑定 `user_id + conversation_id + action + payload + request_id` | 不需要额外的 pending 表；签名可验证、不可篡改 |
+| 一次性 | 令牌内嵌固定 `request_id`；执行按 `request_id` 幂等 | 重复点击/网络重试只产生一次副作用 |
+| 重试 | 写操作 **0 次重试** | 超时未必没执行，重复执行比失败更糟（D12） |
+| 审计 | 工单落 `tickets` 表；令牌 payload 记录 conversation/order/type/description | 可回溯谁、何时、对哪单做了什么 |
+| 归属校验 | 执行前校验令牌 `uid` == 当前用户、`cid` 属于该用户 | 防 token 盗用/换会话 |
+| 失败语义 | 令牌过期/篡改/归属不符 → 明确提示重新发起；不执行 | fail-closed |
+
+## 3. Phase 1：create_ticket
+
+### 流程
+
+```
+投诉意图 → human_exit
+  → 生成 confirm_ticket 动作（token + preview）
+  → 前端显示「创建工单」按钮
+  → 用户点击 → 同一 /api/chat 流，selected_action={type: confirm_ticket, token}
+  → 后端短路：验签 → 校验归属 → INSERT tickets(request_id) → 返回工单号
+```
+
+### 动作形状
+
+```json
+{
+  "type": "confirm_ticket",
+  "token": "<signed>",
+  "preview": {"ticket_type": "投诉", "order_id": "1002", "description": "..."}
+}
+```
+
+- 与 `transfer_human` 并存：用户可以直接转人工，也可以先建工单；
+- 订单号从用户原话里抽取，抽不到允许为空（咨询类工单）；
+- description 取用户原话前 200 字。
+
+### 执行
+
+- `tickets`：`conversation_id / order_id / ticket_type / description / request_id`；
+- `request_id` 来自令牌，`uk_ticket_idem` 唯一索引兜底；
+- 同一令牌重复点击 → 查到已有工单，返回同一工单号，标记 `duplicate=true`；
+- 工单不存在用户表，归属通过 `conversations.user_id` 校验。
+
+### 回答
+
+- 成功：`已为您创建工单 #12（投诉），人工客服会尽快跟进。`
+- 重复：`该工单已经创建（#12），无需重复提交。`
+- 过期/篡改：`确认已过期，请重新发起。`
+
+## 4. Phase 2：submit_refund（后续）
+
+- `rules` 出口在「可退 + 金额 > 0」时生成 `confirm_refund` 动作；
+- 令牌绑定 `order_id / amount / reason_code / item_count / request_id`；
+- 确认执行：
+  - 事务内把订单状态改成 `退款中`（仅当当前状态允许，条件更新防并发）；
+  - 写一条 `tickets`（type=退款，request_id 复用）作为审计/客服队列；
+  - 重复确认返回首次结果；
+- 金额仍由服务端纯函数算，令牌里带金额，执行前复算比对（防篡改）。
+
+## 5. 非目标
+
+- 不接真实支付/退款网关（v1 用订单状态 + 工单模拟）；
+- 不把 `submit_*` 注册成模型工具；
+- 不做批次退款/自动审批；
+- 不重试写操作。
+
+## 6. 验收
+
+| 项 | 标准 |
+|---|---|
+| 模型不可见写工具 | `model_tools()` 不含 `create_ticket` / `submit_refund` |
+| 确认前无副作用 | 只发动作，不建工单 |
+| 点击确认 | 建一张工单，返回工单号 |
+| 重复点击 | 同一 `request_id` 只建一张，返回同一工单 |
+| 篡改令牌 | 拒绝执行 |
+| 过期令牌 | 拒绝执行并提示重新发起 |
+| 跨用户令牌 | 拒绝执行 |
+| trace | `action:confirm` span 记录 action/request_id/结果 |

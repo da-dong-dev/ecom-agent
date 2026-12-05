@@ -98,6 +98,29 @@ function renderAction(
         </Button>,
       ];
 
+    case "confirm_ticket": {
+      const preview = isRecord(action.preview) ? action.preview : {};
+      const type =
+        typeof preview.ticket_type === "string"
+          ? preview.ticket_type
+          : "投诉";
+      const order =
+        typeof preview.order_id === "string" && preview.order_id
+          ? `订单 ${preview.order_id}`
+          : "未关联订单";
+      return [
+        <Button
+          key="confirm-ticket"
+          type="primary"
+          disabled={disabled}
+          title={`${type} · ${order}`}
+          onClick={() => onAction(action)}
+        >
+          创建工单
+        </Button>,
+      ];
+    }
+
     case "resume_flow":
       return [
         <Button

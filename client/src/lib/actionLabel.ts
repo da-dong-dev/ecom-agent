@@ -11,6 +11,8 @@ export function actionLabel(action: AssistantAction): string {
       return `选择型号 ${String(action.sku_id ?? "")}`.trim();
     case "select_spec":
       return `选择规格 ${String(action.spec ?? "")}`.trim();
+    case "confirm_ticket":
+      return "创建工单";
     case "resume_flow":
       return action.flow === "refund" ? "继续退费" : "继续";
     case "select_reason":
