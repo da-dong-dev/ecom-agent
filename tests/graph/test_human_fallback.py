@@ -121,6 +121,7 @@ async def test_human_exit_offers_ticket_confirmation():
         }
     )
 
+    assert "如需留档给客服" in result["answer"]
     assert {"type": "transfer_human"} in result["actions"]
     action = next(a for a in result["actions"] if a["type"] == "confirm_ticket")
     assert action["preview"]["ticket_type"] == "投诉"

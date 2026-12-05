@@ -176,8 +176,12 @@ async def human_exit(state: ConversationState) -> dict:
             },
         )
 
+    answer = "已为您转接人工客服，请稍候。人工客服会尽快与您联系。"
+    if any(action.get("type") == "confirm_ticket" for action in actions):
+        answer += "\n\n如需留档给客服，可点下方「创建工单」。"
+
     return {
-        "answer": "已为您转接人工客服，请稍候。人工客服会尽快与您联系。",
+        "answer": answer,
         "actions": actions,
         "is_placeholder": False,
     }

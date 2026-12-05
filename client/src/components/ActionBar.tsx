@@ -1,5 +1,6 @@
 import {
   ArrowRightOutlined,
+  FileTextOutlined,
   RightOutlined,
   ShoppingOutlined,
 } from "@ant-design/icons";
@@ -111,12 +112,21 @@ function renderAction(
       return [
         <Button
           key="confirm-ticket"
-          type="primary"
           disabled={disabled}
-          title={`${type} · ${order}`}
           onClick={() => onAction(action)}
+          className="option-card option-ticket"
+          title="创建工单后，人工客服可以直接看到问题详情"
         >
-          创建工单
+          <span className="option-icon">
+            <FileTextOutlined aria-hidden />
+          </span>
+          <span className="option-copy">
+            <span className="option-title">创建工单</span>
+            <span className="option-meta">
+              {type} · {order} · 转接已开始，可留档给客服
+            </span>
+          </span>
+          <RightOutlined aria-hidden className="option-arrow" />
         </Button>,
       ];
     }

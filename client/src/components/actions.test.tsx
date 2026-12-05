@@ -28,7 +28,7 @@ describe("ActionBar", () => {
     };
     render(<ActionBar actions={[action]} onAction={onAction} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "创建工单" }));
+    fireEvent.click(screen.getByRole("button", { name: /创建工单/ }));
 
     expect(onAction).toHaveBeenCalledWith(action);
   });
