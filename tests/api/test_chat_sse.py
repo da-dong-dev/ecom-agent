@@ -1338,3 +1338,55 @@ async def test_confirm_ticket_rejects_bad_token(session):
     answer = next(f["delta"] for f in out if "delta" in f)
     assert "确认已过期或无效" in answer
     assert (await session.execute(select(Ticket))).scalars().all() == []
+
+
+async def test_confirm_ticket_expired_reissues_card(session):
+    """过期但签名有效：不执行，重新发一张确认卡；再点才建单。"""
+    from app.config import get_settings
+    from app.core.confirm import sign_action
+
+    cid = await create_conversation("u1", session=session)
+    expired = sign_action(
+        {
+            "act": "create_ticket",
+            "uid": "u1",
+            "cid": cid,
+            "ticket_type": "投诉",
+            "description": "x",
+        },
+        ttl=-1,
+        secret=get_settings().confirm_token_secret,
+    )
+
+    out = [
+        f
+        async for f in run_turn(
+            "创建工单",
+            cid,
+            "t-1",
+            selected_action={"type": "confirm_ticket", "token": expired},
+            session=session,
+        )
+    ]
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "重新生成" in answer
+    assert (await session.execute(select(Ticket))).scalars().all() == []
+
+    reissued = next(
+        f["items"][0] for f in out if f.get("event") == "actions"
+    )
+    assert reissued["type"] == "confirm_ticket"
+
+    out2 = [
+        f
+        async for f in run_turn(
+            "创建工单",
+            cid,
+            "t-2",
+            selected_action=reissued,
+            session=session,
+        )
+    ]
+    answer2 = next(f["delta"] for f in out2 if "delta" in f)
+    assert "已为您创建工单" in answer2
+    assert len((await session.execute(select(Ticket))).scalars().all()) == 1

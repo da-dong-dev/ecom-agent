@@ -39,3 +39,10 @@ def test_garbage_fails():
     assert verify_action("", secret="s") is None
     assert verify_action("no-dot", secret="s") is None
     assert verify_action("a.b", secret="s") is None
+
+
+def test_allow_expired_still_verifies_signature():
+    token = sign_action({"uid": "u1"}, ttl=-1, secret="s")
+    assert verify_action(token, secret="s") is None
+    body = verify_action(token, secret="s", allow_expired=True)
+    assert body is not None and body["uid"] == "u1"

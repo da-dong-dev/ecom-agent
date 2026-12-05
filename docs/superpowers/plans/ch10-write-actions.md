@@ -39,7 +39,7 @@
 - [x] `selected_action.type == "confirm_ticket"` 时短路（在 transfer 短路之后）：
   - 验签；校验 `uid`/`cid`；
   - 调 `create_ticket_idempotent`；
-  - 回答成功/重复/过期三种；
+  - 回答成功/重复/过期三种；过期但签名有效时重新发卡（不执行）；
   - 记录 trace `action:confirm`；
 - [x] 保存 user/assistant 消息，复用 `_finalize_answer`；
 - [x] 测试：成功、重复、过期、篡改、跨用户。

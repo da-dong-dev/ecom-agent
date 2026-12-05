@@ -42,8 +42,17 @@ def sign_action(payload: dict[str, Any], *, ttl: int | None = None, secret: str 
     return f"{_b64encode(raw)}.{_b64encode(sig)}"
 
 
-def verify_action(token: str | None, *, secret: str | None = None) -> dict[str, Any] | None:
-    """验签 + 过期检查；失败一律返回 None（fail-closed）。"""
+def verify_action(
+    token: str | None,
+    *,
+    secret: str | None = None,
+    allow_expired: bool = False,
+) -> dict[str, Any] | None:
+    """验签 + 过期检查；失败一律返回 None（fail-closed）。
+
+    `allow_expired=True` 只用于「过期但签名有效」的重新发卡：
+    调用方仍需校验 uid/cid/act，不能拿它直接执行。
+    """
     if not token or not isinstance(token, str) or "." not in token:
         return None
     raw_b64, sig_b64 = token.split(".", 1)
@@ -59,6 +68,8 @@ def verify_action(token: str | None, *, secret: str | None = None) -> dict[str, 
         body = json.loads(raw)
     except json.JSONDecodeError:
         return None
-    if not isinstance(body, dict) or int(body.get("exp", 0)) < int(time.time()):
+    if not isinstance(body, dict):
+        return None
+    if not allow_expired and int(body.get("exp", 0)) < int(time.time()):
         return None
     return body

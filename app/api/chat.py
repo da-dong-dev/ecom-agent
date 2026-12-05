@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core import slot_fill
-from app.core.confirm import ACTION_TICKET, verify_action
+from app.core.confirm import ACTION_TICKET, sign_action, verify_action
 from app.core.history import load_window, save_assistant_message, save_user_message
 from app.core.lock import BusyError, conversation_lock
 from app.core.output_guard import guard_answer, output_context
@@ -633,13 +633,22 @@ async def _run_turn_locked(
         action_started = utcnow()
         token = selected_action.get("token")
         payload = verify_action(token) if isinstance(token, str) else None
-        valid = bool(
+        expired = False
+        if payload is None and isinstance(token, str):
+            # 签名有效但已过期：不执行，重新发一张卡
+            candidate = verify_action(token, allow_expired=True)
+            if candidate is not None:
+                payload = candidate
+                expired = True
+
+        bound = bool(
             payload
             and payload.get("act") == ACTION_TICKET
             and payload.get("uid") == user_id
             and payload.get("cid") == cid
             and payload.get("rid")
         )
+        valid = bound and not expired
 
         ticket = None
         duplicate = False
@@ -672,12 +681,38 @@ async def _run_turn_locked(
             },
         )
 
+        reissued: list[dict] = []
         if valid and ticket is not None:
             answer = (
                 f"该工单已经创建（#{ticket.id}），无需重复提交。"
                 if duplicate
                 else f"已为您创建工单 #{ticket.id}（{ticket.ticket_type}），人工客服会尽快跟进。"
             )
+        elif expired and bound:
+            # 过期但签名有效：重新签发同一 request_id 的卡；用户再点一次即可执行
+            new_token = sign_action(
+                {
+                    "act": ACTION_TICKET,
+                    "uid": payload["uid"],
+                    "cid": payload["cid"],
+                    "ticket_type": payload.get("ticket_type") or "投诉",
+                    "order_id": payload.get("order_id"),
+                    "description": payload.get("description") or "",
+                    "rid": payload["rid"],
+                }
+            )
+            reissued = [
+                {
+                    "type": "confirm_ticket",
+                    "token": new_token,
+                    "preview": {
+                        "ticket_type": payload.get("ticket_type") or "投诉",
+                        "order_id": payload.get("order_id"),
+                        "description": payload.get("description") or "",
+                    },
+                }
+            ]
+            answer = "确认已过期，已为您重新生成确认卡片，请再点一次。"
         else:
             answer = "确认已过期或无效，请重新发起。"
 
@@ -703,7 +738,7 @@ async def _run_turn_locked(
             "route": "human",
             "intent": "投诉",
             "answer": answer,
-            "actions": [],
+            "actions": reissued,
             "is_placeholder": False,
         }
         decision = decide_flow(final, parked=flow)
