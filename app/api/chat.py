@@ -678,6 +678,11 @@ async def _run_turn_locked(
                 "request_id": (payload or {}).get("rid"),
                 "ok": valid,
                 "duplicate": duplicate,
+                "code": (
+                    "ok"
+                    if valid
+                    else ("confirm_expired" if expired and bound else "confirm_invalid")
+                ),
             },
         )
 

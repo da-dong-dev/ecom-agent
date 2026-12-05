@@ -47,7 +47,16 @@ _SPAN_SCAN_FACTOR = 50
 _MAX_SCAN = 2000
 
 # 这些工具码表示异常，排障页要能一眼看到
-_FAIL_CODES = {"error", "timeout", "internal", "forbidden", "unknown_tool", "invalid_arg"}
+_FAIL_CODES = {
+    "error",
+    "timeout",
+    "internal",
+    "forbidden",
+    "unknown_tool",
+    "invalid_arg",
+    "confirm_invalid",
+    "confirm_expired",
+}
 
 
 def _parse_attrs(raw: str | None) -> dict[str, Any]:
