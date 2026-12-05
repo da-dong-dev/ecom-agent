@@ -1280,6 +1280,7 @@ async def test_confirm_ticket_creates_one_ticket(session):
 
     answer = next(f["delta"] for f in out if "delta" in f)
     assert "已为您创建工单" in answer
+    assert "#" not in answer  # 不暴露内部自增 id
 
     tickets = (await session.execute(select(Ticket))).scalars().all()
     assert len(tickets) == 1

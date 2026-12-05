@@ -683,10 +683,12 @@ async def _run_turn_locked(
 
         reissued: list[dict] = []
         if valid and ticket is not None:
+            # 不把内部自增 id 暴露给用户：对用户没有意义，也无法口头引用。
+            # id 留在 tickets 表供客服/审计查询。
             answer = (
-                f"该工单已经创建（#{ticket.id}），无需重复提交。"
+                "该工单已经创建，无需重复提交。"
                 if duplicate
-                else f"已为您创建工单 #{ticket.id}（{ticket.ticket_type}），人工客服会尽快跟进。"
+                else f"已为您创建工单（{ticket.ticket_type or '投诉'}），人工客服会尽快跟进。"
             )
         elif expired and bound:
             # 过期但签名有效：重新签发同一 request_id 的卡；用户再点一次即可执行
