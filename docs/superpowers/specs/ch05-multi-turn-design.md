@@ -199,7 +199,7 @@ async def clear_flow(cid: int) -> None
 | 终态 | 动作 |
 |---|---|
 | `route ∈ {rules, data}` 且 `pending_question` 非空 | 存 `active_flow` + `pending_question` + `draft` |
-| 流程完成 / 转人工 / 兜底 / 知识出口 | `clear_flow` |
+| 流程完成 / 转人工（含 rules/data 的 `transfer_reason`）/ 兜底 / 知识出口 | `clear_flow` |
 | 用户说「取消 / 算了」 | `clear_flow` |
 
 **draft 至少包含 `intent`**：恢复时要靠它知道回哪个出口、哪个数据意图。
