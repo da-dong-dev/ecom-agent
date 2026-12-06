@@ -238,7 +238,11 @@ function renderAction(
             key={`order-${orderId}-${index}`}
             disabled={disabled}
             onClick={() =>
-              onAction({ type: "select_order", order_id: orderId })
+              onAction({
+                type: "select_order",
+                order_id: orderId,
+                label: [title, status, amount].filter(Boolean).join(" · "),
+              })
             }
             className="option-card option-order"
           >
