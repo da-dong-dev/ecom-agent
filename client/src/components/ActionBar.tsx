@@ -2,6 +2,7 @@ import {
   ArrowRightOutlined,
   FileTextOutlined,
   RightOutlined,
+  RollbackOutlined,
   ShoppingOutlined,
 } from "@ant-design/icons";
 import { Button, Card, Input, Modal, Space, Tag } from "antd";
@@ -98,6 +99,45 @@ function renderAction(
           转人工
         </Button>,
       ];
+
+    case "confirm_refund": {
+      const preview = isRecord(action.preview) ? action.preview : {};
+      const order =
+        typeof preview.order_id === "string" ? preview.order_id : "";
+      const amount =
+        typeof preview.amount_text === "string"
+          ? preview.amount_text
+          : typeof preview.amount === "number"
+            ? formatAmount(preview.amount)
+            : "";
+      const reason =
+        preview.reason_code === "quality"
+          ? "质量问题"
+          : preview.reason_code === "no_reason"
+            ? "不想要了"
+            : "退款";
+      const meta = [order ? `订单 ${order}` : "未关联订单", reason, amount]
+        .filter(Boolean)
+        .join(" · ");
+      return [
+        <Button
+          key="confirm-refund"
+          disabled={disabled}
+          onClick={() => onAction(action)}
+          className="option-card option-refund"
+          title="确认后订单状态会更新为退款中"
+        >
+          <span className="option-icon">
+            <RollbackOutlined aria-hidden />
+          </span>
+          <span className="option-copy">
+            <span className="option-title">确认退款</span>
+            <span className="option-meta">{meta}</span>
+          </span>
+          <RightOutlined aria-hidden className="option-arrow" />
+        </Button>,
+      ];
+    }
 
     case "confirm_ticket": {
       const preview = isRecord(action.preview) ? action.preview : {};

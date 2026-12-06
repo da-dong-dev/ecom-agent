@@ -36,7 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core import slot_fill
-from app.core.confirm import ACTION_TICKET, sign_action, verify_action
+from app.core.format import yuan_text
+from app.core.confirm import ACTION_REFUND, ACTION_TICKET, sign_action, verify_action
 from app.core.history import load_window, save_assistant_message, save_user_message
 from app.core.lock import BusyError, conversation_lock
 from app.core.output_guard import guard_answer, output_context
@@ -56,6 +57,7 @@ from app.db.repo_message import (
     get_reply_by_client_message_id,
     get_user_message_by_client_id,
 )
+from app.db.repo_refund import execute_refund
 from app.db.repo_ticket import create_ticket_idempotent
 from app.db.session import session_scope
 from app.graph.build import build_graph
@@ -758,6 +760,147 @@ async def _run_turn_locked(
             capture=capture,
             session=session,
             turn_start=utcnow(),
+            wall_start=time.perf_counter(),
+            last_progress=None,
+        ):
+            yield frame
+        return
+
+    # Ch10 Phase 2：用户点击「确认退款」= 结构化确认动作。
+    if (selected_action or {}).get("type") == "confirm_refund":
+        action_started = utcnow()
+        token = selected_action.get("token")
+        payload = verify_action(token) if isinstance(token, str) else None
+        expired = False
+        if payload is None and isinstance(token, str):
+            candidate = verify_action(token, allow_expired=True)
+            if candidate is not None:
+                payload = candidate
+                expired = True
+
+        amount = payload.get("amount") if payload else None
+        bound = bool(
+            payload
+            and payload.get("act") == ACTION_REFUND
+            and payload.get("uid") == user_id
+            and payload.get("cid") == cid
+            and payload.get("rid")
+            and payload.get("order_id")
+            and isinstance(amount, int)
+            and not isinstance(amount, bool)
+            and amount > 0
+        )
+        valid = bound and not expired
+
+        ticket = None
+        duplicate = False
+        code = "invalid"
+        if valid:
+            try:
+                ticket, duplicate, code = await execute_refund(
+                    conversation_id=cid,
+                    user_id=user_id,
+                    order_id=str(payload["order_id"]),
+                    amount=int(payload["amount"]),
+                    reason_code=str(payload.get("reason_code") or "other"),
+                    item_count=int(payload.get("item_count") or 0),
+                    request_id=str(payload["rid"]),
+                    session=session,
+                )
+            except (NotFound, ValueError):
+                valid = False
+                code = "invalid"
+
+        await record_span(
+            trace_id=trace_id,
+            name="action:confirm",
+            start_at=action_started,
+            end_at=utcnow(),
+            attrs={
+                "action": "submit_refund",
+                "request_id": (payload or {}).get("rid"),
+                "ok": valid and code == "ok",
+                "duplicate": duplicate,
+                "code": code if valid else ("confirm_expired" if expired and bound else "confirm_invalid"),
+            },
+        )
+
+        reissued: list[dict] = []
+        if valid and code == "ok":
+            answer = "退款申请已提交，订单状态已更新为退款中。"
+        elif valid and code == "duplicate":
+            answer = "该退款申请已经提交，无需重复操作。"
+        elif valid and code == "wrong_status":
+            answer = "订单状态已变化，当前无法提交退款，请联系人工客服。"
+        elif valid and code == "amount_mismatch":
+            answer = "退款金额校验失败，请重新发起。"
+        elif valid and code == "not_found":
+            answer = "订单不存在或无权操作。"
+        elif expired and bound:
+            new_token = sign_action(
+                {
+                    "act": ACTION_REFUND,
+                    "uid": payload["uid"],
+                    "cid": payload["cid"],
+                    "order_id": str(payload["order_id"]),
+                    "amount": int(payload["amount"]),
+                    "reason_code": str(payload.get("reason_code") or "other"),
+                    "item_count": int(payload.get("item_count") or 0),
+                    "rid": payload["rid"],
+                }
+            )
+            reissued = [
+                {
+                    "type": "confirm_refund",
+                    "token": new_token,
+                    "preview": {
+                        "order_id": str(payload["order_id"]),
+                        "amount": int(payload["amount"]),
+                        "amount_text": yuan_text(int(payload["amount"])),
+                        "reason_code": str(payload.get("reason_code") or "other"),
+                        "item_count": int(payload.get("item_count") or 0),
+                    },
+                }
+            ]
+            answer = "确认已过期，已为您重新生成确认卡片，请再点一次。"
+        else:
+            answer = "确认已过期或无效，请重新发起。"
+
+        user_message_id = await save_user_message(
+            cid,
+            text or None,
+            client_message_id=client_message_id,
+            meta={"selected_action": selected_action},
+            session=session,
+        )
+        yield {
+            "event": "ack",
+            "conversation_id": cid,
+            "user_message_id": user_message_id,
+        }
+        yield {
+            "event": "route",
+            "route": "rules",
+            "intent": "退款申请",
+            "resumed": False,
+        }
+        final = {
+            "route": "rules",
+            "intent": "退款申请",
+            "answer": answer,
+            "actions": reissued,
+            "is_placeholder": False,
+        }
+        decision = decide_flow(final, parked=flow)
+        async for frame in _finalize_answer(
+            cid=cid,
+            trace_id=trace_id,
+            final=final,
+            decision=decision,
+            client_message_id=client_message_id,
+            capture=capture,
+            session=session,
+            turn_start=action_started,
             wall_start=time.perf_counter(),
             last_progress=None,
         ):

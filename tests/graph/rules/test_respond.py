@@ -178,3 +178,36 @@ def test_placeholder_mechanism_is_removed():
     assert not hasattr(nodes, "rules_exit")
     assert not hasattr(nodes, "data_exit")
     assert not hasattr(nodes, "PLACEHOLDER_TEXT")
+
+
+async def test_respond_offers_refund_confirmation(monkeypatch):
+    """可退 + 金额 > 0：只发确认卡，不执行退款。"""
+    from app.core.confirm import verify_action
+
+    mock_chat(monkeypatch, "可以退，本次应退 1249.00 元。")
+    result = await respond(state(user_id="u1", conversation_id=7))
+
+    action = result["actions"][0]
+    assert action["type"] == "confirm_refund"
+    assert action["preview"]["order_id"] == "1002"
+    assert action["preview"]["amount"] == 124900
+
+    payload = verify_action(action["token"])
+    assert payload is not None
+    assert payload["act"] == "submit_refund"
+    assert payload["uid"] == "u1"
+    assert payload["cid"] == 7
+    assert payload["amount"] == 124900
+
+
+async def test_respond_does_not_offer_refund_when_ineligible(monkeypatch):
+    mock_chat(monkeypatch, "这一单不可退。")
+    result = await respond(
+        state(
+            user_id="u1",
+            conversation_id=7,
+            refund_amount=0,
+            refund_judgement={"eligible": False, "reason_code": "out_of_window"},
+        )
+    )
+    assert "actions" not in result

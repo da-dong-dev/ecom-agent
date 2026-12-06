@@ -19,7 +19,7 @@ from app.api import chat as chat_module
 from app.api.chat import ChatError, run_turn
 from app.core.history import load_messages
 from app.core.lock import conversation_lock as real_lock
-from app.db.models import Ticket
+from app.db.models import Order, Ticket
 from app.db.repo_conversation import create_conversation, get_conversation, set_flow
 from app.db.repo_message import (
     append_message,
@@ -1391,3 +1391,146 @@ async def test_confirm_ticket_expired_reissues_card(session):
     answer2 = next(f["delta"] for f in out2 if "delta" in f)
     assert "已为您创建工单" in answer2
     assert len((await session.execute(select(Ticket))).scalars().all()) == 1
+
+
+# ── Ch10 Phase 2：确认退款 ──────────────────────────────────
+
+
+async def _seed_refund_order(session, *, status="已签收", amount=124900):
+    from datetime import datetime
+
+    session.add(
+        Order(
+            id="1002",
+            user_id="u1",
+            sku_id="ST-60",
+            status=status,
+            amount=amount,
+            created_at=datetime(2026, 10, 1, 10, 0),
+            quantity=2,
+        )
+    )
+    await session.commit()
+
+
+def _refund_token(cid, *, ttl=None, secret=None, amount=124900):
+    from app.config import get_settings
+    from app.core.confirm import sign_action
+
+    return sign_action(
+        {
+            "act": "submit_refund",
+            "uid": "u1",
+            "cid": cid,
+            "order_id": "1002",
+            "amount": amount,
+            "reason_code": "no_reason",
+            "item_count": 2,
+        },
+        ttl=ttl,
+        secret=secret or get_settings().confirm_token_secret,
+    )
+
+
+async def test_confirm_refund_updates_order_and_creates_ticket(session):
+    await _seed_refund_order(session)
+    cid = await create_conversation("u1", session=session)
+
+    out = [
+        f
+        async for f in run_turn(
+            "确认退款",
+            cid,
+            "t-1",
+            selected_action={"type": "confirm_refund", "token": _refund_token(cid)},
+            session=session,
+        )
+    ]
+
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "退款申请已提交" in answer
+    order = await session.get(Order, "1002")
+    assert order.status == "退款中"
+    tickets = (await session.execute(select(Ticket))).scalars().all()
+    assert len(tickets) == 1 and tickets[0].ticket_type == "退款"
+
+
+async def test_confirm_refund_is_idempotent(session):
+    await _seed_refund_order(session)
+    cid = await create_conversation("u1", session=session)
+    token = _refund_token(cid)
+
+    for _ in range(2):
+        out = [
+            f
+            async for f in run_turn(
+                "确认退款",
+                cid,
+                "t-1",
+                selected_action={"type": "confirm_refund", "token": token},
+                session=session,
+            )
+        ]
+        answer = next(f["delta"] for f in out if "delta" in f)
+
+    assert "已经提交" in answer
+    assert len((await session.execute(select(Ticket))).scalars().all()) == 1
+
+
+async def test_confirm_refund_expired_reissues_card(session):
+    await _seed_refund_order(session)
+    cid = await create_conversation("u1", session=session)
+
+    out = [
+        f
+        async for f in run_turn(
+            "确认退款",
+            cid,
+            "t-1",
+            selected_action={
+                "type": "confirm_refund",
+                "token": _refund_token(cid, ttl=-1),
+            },
+            session=session,
+        )
+    ]
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "重新生成" in answer
+    assert (await session.get(Order, "1002")).status == "已签收"
+
+    reissued = next(f["items"][0] for f in out if f.get("event") == "actions")
+    assert reissued["type"] == "confirm_refund"
+
+    out2 = [
+        f
+        async for f in run_turn(
+            "确认退款",
+            cid,
+            "t-2",
+            selected_action=reissued,
+            session=session,
+        )
+    ]
+    answer2 = next(f["delta"] for f in out2 if "delta" in f)
+    assert "退款申请已提交" in answer2
+    assert (await session.get(Order, "1002")).status == "退款中"
+
+
+async def test_confirm_refund_rejects_wrong_status(session):
+    await _seed_refund_order(session, status="已关闭")
+    cid = await create_conversation("u1", session=session)
+
+    out = [
+        f
+        async for f in run_turn(
+            "确认退款",
+            cid,
+            "t-1",
+            selected_action={"type": "confirm_refund", "token": _refund_token(cid)},
+            session=session,
+        )
+    ]
+    answer = next(f["delta"] for f in out if "delta" in f)
+    assert "订单状态已变化" in answer
+    assert (await session.get(Order, "1002")).status == "已关闭"
+    assert (await session.execute(select(Ticket))).scalars().all() == []

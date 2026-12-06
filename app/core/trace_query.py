@@ -56,6 +56,9 @@ _FAIL_CODES = {
     "invalid_arg",
     "confirm_invalid",
     "confirm_expired",
+    "wrong_status",
+    "amount_mismatch",
+    "not_found",
 }
 
 

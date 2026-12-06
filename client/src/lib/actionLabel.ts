@@ -13,6 +13,8 @@ export function actionLabel(action: AssistantAction): string {
       return `选择规格 ${String(action.spec ?? "")}`.trim();
     case "confirm_ticket":
       return "创建工单";
+    case "confirm_refund":
+      return "确认退款";
     case "resume_flow":
       return action.flow === "refund" ? "继续退费" : "继续";
     case "select_reason":

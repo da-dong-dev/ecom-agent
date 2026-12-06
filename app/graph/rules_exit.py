@@ -77,6 +77,8 @@ from app.db.models import Order, utcnow
 from app.db.repo_order import get_order
 from app.graph.order_select import ask_order
 from app.graph.params import extract_order_id
+from app.config import get_settings
+from app.core.confirm import ACTION_REFUND, sign_action
 from app.graph.state import ConversationState
 from app.graph.tracing import traced
 from app.graph.transfer import transfer
@@ -835,10 +837,55 @@ async def respond(state: ConversationState) -> dict:
             amount_text,
         )
     )
-    return {
+
+    result = {
         "answer": _ensure_amount(answer, judgement, amount_text),
         "is_placeholder": False,
     }
+
+    # Ch10：可退且金额 > 0 时给一张确认卡，但不执行任何写操作。
+    # 只有服务端签名的令牌才能触发 submit_refund；模型看不到写工具。
+    snapshot = state.get("order_snapshot") or {}
+    draft = state.get("refund_draft") or {}
+    user_id = state.get("user_id")
+    conversation_id = state.get("conversation_id")
+    order_id = snapshot.get("order_id") or state.get("order_id")
+    if (
+        get_settings().enable_write_actions
+        and judgement.get("eligible")
+        and amount > 0
+        and user_id
+        and conversation_id
+        and order_id
+    ):
+        reason_code = judgement.get("reason_code") or draft.get("reason_code") or "other"
+        item_count = int(draft.get("item_count") or 0)
+        token = sign_action(
+            {
+                "act": ACTION_REFUND,
+                "uid": user_id,
+                "cid": conversation_id,
+                "order_id": str(order_id),
+                "amount": amount,
+                "reason_code": str(reason_code),
+                "item_count": item_count,
+            }
+        )
+        result["actions"] = [
+            {
+                "type": "confirm_refund",
+                "token": token,
+                "preview": {
+                    "order_id": str(order_id),
+                    "amount": amount,
+                    "amount_text": amount_text,
+                    "reason_code": str(reason_code),
+                    "item_count": item_count,
+                },
+            }
+        ]
+
+    return result
 
 
 # ── 子图 ────────────────────────────────────────────────────

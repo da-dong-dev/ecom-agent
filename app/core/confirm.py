@@ -17,6 +17,7 @@ from typing import Any
 from app.config import get_settings
 
 ACTION_TICKET = "create_ticket"
+ACTION_REFUND = "submit_refund"
 
 
 def _b64encode(raw: bytes) -> str:

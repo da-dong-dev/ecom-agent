@@ -33,6 +33,26 @@ describe("ActionBar", () => {
     expect(onAction).toHaveBeenCalledWith(action);
   });
 
+
+  it("emits confirm_refund with the signed token", () => {
+    const onAction = vi.fn();
+    const action = {
+      type: "confirm_refund",
+      token: "refund-token",
+      preview: {
+        order_id: "1002",
+        amount: 124900,
+        amount_text: "1249.00 元",
+        reason_code: "no_reason",
+      },
+    };
+    render(<ActionBar actions={[action]} onAction={onAction} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /确认退款/ }));
+
+    expect(onAction).toHaveBeenCalledWith(action);
+  });
+
   it("emits select_order with the chosen order id", () => {
     const onAction = vi.fn();
     render(

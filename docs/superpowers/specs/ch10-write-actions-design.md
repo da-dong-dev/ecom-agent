@@ -1,6 +1,6 @@
 # Ch10 设计：写操作闭环（确认 → 执行 → 幂等 → 审计）
 
-> 2026-12-06。状态：Phase 1（create_ticket）已实施；Phase 2（submit_refund）待做。
+> 2026-12-06。状态：Phase 1（create_ticket）与 Phase 2（submit_refund）均已实施（本地测试通过，待部署）。
 > 上游：D10（写操作需确认）、D11（request_id 幂等）、D12（写操作不重试）。
 > 范围：Phase 1 `create_ticket`（转人工/投诉建工单）；Phase 2 `submit_refund`（退款提交）。
 
@@ -65,15 +65,18 @@
 - 过期但签名有效：重新签发同一 `request_id` 的确认卡，提示再点一次；
 - 篡改/跨用户/跨会话：`确认已过期或无效，请重新发起。`
 
-## 4. Phase 2：submit_refund（后续）
+## 4. Phase 2：submit_refund（已实施）
 
 - `rules` 出口在「可退 + 金额 > 0」时生成 `confirm_refund` 动作；
 - 令牌绑定 `order_id / amount / reason_code / item_count / request_id`；
-- 确认执行：
-  - 事务内把订单状态改成 `退款中`（仅当当前状态允许，条件更新防并发）；
-  - 写一条 `tickets`（type=退款，request_id 复用）作为审计/客服队列；
-  - 重复确认返回首次结果；
-- 金额仍由服务端纯函数算，令牌里带金额，执行前复算比对（防篡改）。
+- 确认执行（`app/db/repo_refund.py`）：
+  - 先按 request_id 查工单 → 已存在直接返回 duplicate，不再动订单；
+  - 查订单归属；状态必须是 `待发货 / 已发货 / 已签收`；
+  - 金额必须 >0 且不超过订单实付；
+  - 条件更新订单状态为 `退款中`（`WHERE status IN (...)`，并发下只有一个成功）；
+  - 同一事务写 `tickets`（type=退款，request_id 复用）作为审计/客服队列；
+- 金额仍由服务端纯函数算，令牌由服务端签名；执行前校验归属、状态和金额上限；
+- 过期令牌重新发卡；篡改/跨用户拒绝。
 
 ## 5. 非目标
 
