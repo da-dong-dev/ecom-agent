@@ -97,3 +97,24 @@
 | 过期令牌 | 不执行，重新签发确认卡；篡改令牌拒绝 |
 | 跨用户令牌 | 拒绝执行 |
 | trace | `action:confirm` span 记录 action/request_id/结果 |
+
+## 7. 线上验证结果（2026-12-06）
+
+环境：`feat/write-actions` 部署到服务器，`ENABLE_WRITE_ACTIONS=true`。
+
+已验证：
+
+| 场景 | 结果 |
+|---|---|
+| 投诉 → 创建工单 | 工单创建成功，回复不暴露内部自增 id |
+| 重复确认 | `request_id` 幂等；UI 卡片一次性，双击/重试由后端兜底 |
+| 过期确认卡 | 返回「已重新生成」，新卡确认成功 |
+| 待发货订单退款 | 卡片金额 1249.00 元；确认后订单变「退款中」+ 退款工单 |
+| trace | `action:confirm` 记录 `ok / duplicate / confirm_expired / wrong_status` 等 code |
+
+已知非阻塞问题：
+
+1. 公共 demo 访客看不到 `u1` 种子订单，需手动 seed 才能走退款；建议后续首次访问自动 seed 演示订单；
+2. 待发货取消也统一置为「退款中」，严格业务可能应为「已关闭」；
+3. 退款回答仍提示“在订单页申请取消”，与确认卡片重复，可优化话术；
+4. 确认后 `signals.refund_eligible` 为 false，属于展示口径，不影响执行。
