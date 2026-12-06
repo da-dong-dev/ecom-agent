@@ -247,3 +247,12 @@ def test_decide_flow_saves_without_parked():
 
     assert decision.action == "save"
     assert decision.replaced_flow is None
+
+
+def test_decide_flow_clears_on_rules_transfer():
+    """rules/data 出口的 transfer 也要清流程，不能 park 到下一轮。"""
+    decision = decide_flow(
+        {"route": "rules", "transfer_reason": "validate_retry_exhausted"},
+        parked=PARKED,
+    )
+    assert decision.action == "clear"

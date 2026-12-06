@@ -55,10 +55,9 @@ describe("ChatWindow", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /CS-04/ }));
-    expect(onAction).toHaveBeenCalledWith({
-      type: "select_order",
-      order_id: "1003",
-    });
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "select_order", order_id: "1003" }),
+    );
   });
 
   it("does not keep stale options after the user replies", () => {

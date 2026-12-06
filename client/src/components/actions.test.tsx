@@ -75,10 +75,9 @@ describe("ActionBar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /婴儿推车/ }));
 
-    expect(onAction).toHaveBeenCalledWith({
-      type: "select_order",
-      order_id: "1002",
-    });
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "select_order", order_id: "1002" }),
+    );
   });
 
   it("emits select_sku with the chosen sku", () => {

@@ -580,7 +580,7 @@ parked = (
 |---|---|
 | 新话题完成，且没有新的 `pending_question` | **保留旧流程**；回答尾部加提示 + `resume_flow` 动作 |
 | 新话题又产生 `pending_question` | 新流程替换旧流程；trace 记 `flow_replaced` |
-| 新路由是 `human` | 清空旧流程，不加提示 |
+| 新路由是 `human`，或终态带 `transfer_reason`（rules/data 转人工） | 清空旧流程，不加提示 |
 
 提示文案：
 

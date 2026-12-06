@@ -162,6 +162,11 @@ def decide_flow(
     pending = state.get("pending_question")
     active_flow = FLOW_ROUTES.get(route)
 
+    # 转人工是终态：rules/data 出口的 transfer() 也会带 transfer_reason，
+    # 不能因为它 route 不是 human 就把旧流程 park 下来。
+    if state.get("transfer_reason"):
+        return FlowDecision(action="clear")
+
     if active_flow and pending:
         replaced = (
             parked.active_flow

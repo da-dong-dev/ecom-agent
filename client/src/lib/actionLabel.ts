@@ -5,8 +5,13 @@ export function actionLabel(action: AssistantAction): string {
   switch (action.type) {
     case "transfer_human":
       return "转人工";
-    case "select_order":
-      return `选择订单 ${String(action.order_id ?? "")}`.trim();
+    case "select_order": {
+      const label =
+        typeof action.label === "string" ? action.label.trim() : "";
+      return label
+        ? `选择订单：${label}`
+        : `选择订单 ${String(action.order_id ?? "")}`.trim();
+    }
     case "select_sku":
       return `选择型号 ${String(action.sku_id ?? "")}`.trim();
     case "select_spec":

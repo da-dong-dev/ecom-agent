@@ -1534,3 +1534,26 @@ async def test_confirm_refund_rejects_wrong_status(session):
     assert "订单状态已变化" in answer
     assert (await session.get(Order, "1002")).status == "已关闭"
     assert (await session.execute(select(Ticket))).scalars().all() == []
+
+
+async def test_visitor_chat_seeds_demo_orders(session):
+    """网页访客第一次聊天时自动有两笔演示订单。"""
+    out = [
+        f
+        async for f in run_turn(
+            "你好",
+            None,
+            "t-1",
+            user_id="visitor_seed_test",
+            graph=FakeGraph(STRONG_CHUNKS),
+            session=session,
+        )
+    ]
+
+    orders = (
+        await session.execute(
+            select(Order).where(Order.user_id == "visitor_seed_test")
+        )
+    ).scalars().all()
+    assert {o.status for o in orders} == {"待发货", "已签收"}
+    assert out

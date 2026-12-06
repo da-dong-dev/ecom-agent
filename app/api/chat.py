@@ -64,6 +64,7 @@ from app.graph.build import build_graph
 from app.graph.nodes import human_exit
 from app.graph.routing import INTENT_TO_ROUTE
 from app.graph.rules_exit import extract_draft
+from app.services.demo_data import ensure_demo_orders
 
 logger = logging.getLogger(__name__)
 
@@ -504,6 +505,14 @@ async def run_turn(
     # 身份由调用方传入（main.py 从 X-Visitor-Id 解析）；直接调 run_turn
     # （测试/脚本）时退回演示身份。
     user_id = user_id or get_settings().demo_user_id
+
+    # 公共 demo：访客第一次聊天时补演示订单，否则网页上永远没有可退款的单
+    if user_id.startswith("visitor_"):
+        try:
+            await ensure_demo_orders(user_id, session=session)
+        except Exception:
+            logger.warning("[演示订单] seed 失败，不影响本轮对话", exc_info=True)
+
     if conversation_id is None:
         cid = await create_conversation(user_id, session=session)
     else:
