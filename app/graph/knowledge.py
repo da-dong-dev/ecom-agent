@@ -27,6 +27,8 @@ from app.core.fallback import fallback_text, record_low_conf
 from app.core.gate import gate_decision, is_strong
 from app.core.prompts import kb_answer_messages
 from app.core.retrieval import search
+from app.core.tracer import record_span
+from app.db.models import utcnow
 from app.graph.state import ConversationState
 
 logger = logging.getLogger(__name__)
@@ -69,7 +71,23 @@ def _topic(state: ConversationState) -> str:
 async def retrieve(state: ConversationState) -> dict:
     """检索 top-k，写入 `evidence`。空结果也照常写入（让闸去判，不在这一步短路）。"""
     query = state.get("resolved_query") or state.get("raw_query", "")
+    started = utcnow()
     hits = await search(query, top_k=TOP_K)
+    trace_id = state.get("trace_id")
+    if trace_id:
+        # 语义上这也是一次工具调用；评测的「工具选择正确率」需要看见它。
+        await record_span(
+            trace_id=trace_id,
+            name="tool:search_kb",
+            start_at=started,
+            end_at=utcnow(),
+            attrs={
+                "tool": "search_kb",
+                "source": "knowledge",
+                "code": "ok",
+                "hits": len(hits),
+            },
+        )
     return {"evidence": hits}
 
 

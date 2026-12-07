@@ -32,6 +32,18 @@ def test_rate_limit_zero_disables():
         assert limits.rate_limited(ip, 0) is None
 
 
+def test_request_usage_is_scoped():
+    first = limits.begin_usage()
+    limits.record_usage(100, 20, price_input_per_1m=0, price_output_per_1m=0)
+    limits.record_usage(50, 5, price_input_per_1m=0, price_output_per_1m=0)
+    assert limits.end_usage() is first
+    assert first == {"prompt_tokens": 150, "completion_tokens": 25}
+
+    second = limits.begin_usage()
+    limits.record_usage(7, 3, price_input_per_1m=0, price_output_per_1m=0)
+    assert limits.end_usage() == {"prompt_tokens": 7, "completion_tokens": 3}
+
+
 def test_cost_accumulates_and_budget_triggers(monkeypatch):
     monkeypatch.setattr(limits, "_cost_yuan", 0.0, raising=False)
     monkeypatch.setattr(limits, "_cost_day", limits.date.today().isoformat(), raising=False)

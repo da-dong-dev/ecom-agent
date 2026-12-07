@@ -62,6 +62,44 @@ async def test_maps_answer_evidence_and_signals(monkeypatch):
     assert "secret" not in str(data["signals"])
 
 
+async def test_returns_tool_calls_and_per_request_usage(monkeypatch):
+    async def fake_run(message, cid, trace, *, capture=None, **kwargs):
+        from app.core import limits
+
+        limits.record_usage(120, 30, price_input_per_1m=0, price_output_per_1m=0)
+        capture.update(final={"route": "data", "answer": "ok"}, answer="ok")
+        yield {"delta": "ok"}
+
+    async def fake_tools(_trace_id):
+        return [{"name": "query_order", "code": "ok"}]
+
+    monkeypatch.setattr(eval_module, "run_turn", fake_run)
+    monkeypatch.setattr(eval_module, "_tool_calls", fake_tools)
+    monkeypatch.setattr(eval_module, "get_settings", lambda: _settings())
+
+    data = await eval_chat(EvalRequest(message="查订单"))
+
+    assert data["tool_calls"] == [{"name": "query_order", "code": "ok"}]
+    assert data["usage"] == {"prompt_tokens": 120, "completion_tokens": 30}
+
+
+async def test_tool_calls_only_extracts_tool_spans(monkeypatch):
+    async def fake_get_trace(_trace_id):
+        return {
+            "spans": [
+                {"name": "node:knowledge", "attrs": {}},
+                {"name": "tool:search_kb", "attrs": {"code": "ok"}},
+                {"name": "tool:query_order", "attrs": {"code": "ok"}},
+            ]
+        }
+
+    monkeypatch.setattr(eval_module, "get_trace", fake_get_trace)
+    assert await eval_module._tool_calls("t1") == [
+        {"name": "search_kb", "code": "ok"},
+        {"name": "query_order", "code": "ok"},
+    ]
+
+
 @pytest.mark.parametrize(
     ("code", "status"),
     [

@@ -18,6 +18,8 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.core.format import yuan_text
+from app.core.tracer import record_span
+from app.db.models import utcnow
 from app.graph.order_select import ask_order
 from app.graph.params import extract_order_id, extract_sku
 from app.graph.state import ConversationState
@@ -43,6 +45,23 @@ NODE_NAMES: tuple[str, ...] = (
 VALIDATE_NEXT = {"query": "query", "need_info": "need_info"}
 QUERY_NEXT = {"format": "format", "need_info": "need_info", "human": END}
 NEED_INFO_NEXT = {"end": END}
+
+
+async def _record_tool(trace_id: str | None, name: str, started, code: str) -> None:
+    """把 data_exit 的直接查询也记成 `tool:<name>`。
+
+    规则出口不走模型工具循环，但语义上仍然是「调用了一个查询工具」。
+    不补这层，评测里的工具选择正确率会把这些调用全部漏掉。
+    """
+    if not trace_id:
+        return
+    await record_span(
+        trace_id=trace_id,
+        name=f"tool:{name}",
+        start_at=started,
+        end_at=utcnow(),
+        attrs={"tool": name, "source": "data_exit", "code": code},
+    )
 
 
 # ── 节点：Task 5–7 逐个替换 ────────────────────────────────
@@ -138,9 +157,12 @@ async def query(state: ConversationState) -> dict:
     intent = state.get("intent")
     user_id = state.get("user_id") or ""
     text = state.get("resolved_query") or state.get("raw_query") or ""
+    trace_id = state.get("trace_id")
 
     if intent == "订单查询":
+        started = utcnow()
         result = await query_order(state.get("order_id") or "", user_id=user_id)
+        await _record_tool(trace_id, "query_order", started, result.code or "ok")
         if not result.ok:
             return _on_failure(intent, result.code)
         if not _complete(result.data or {}, REQUIRED_ORDER):
@@ -148,14 +170,20 @@ async def query(state: ConversationState) -> dict:
         return {"tool_code": "ok", "data_result": result.data}
 
     if intent == "物流查询":
+        started = utcnow()
         order = await query_order(state.get("order_id") or "", user_id=user_id)
+        await _record_tool(trace_id, "query_order", started, order.code or "ok")
         if not order.ok:
             return _on_failure(intent, order.code)
 
         data = {"order": order.data, "tracking": None}
         tracking_no = (order.data or {}).get("tracking_no")
         if tracking_no:
+            started = utcnow()
             tracking = await query_logistics(tracking_no, user_id=user_id)
+            await _record_tool(
+                trace_id, "query_logistics", started, tracking.code or "ok"
+            )
             if not tracking.ok:
                 return _on_failure(intent, tracking.code)
             data["tracking"] = tracking.data
@@ -165,7 +193,9 @@ async def query(state: ConversationState) -> dict:
         return {"tool_code": "ok", "data_result": data}
 
     if intent == "库存价格":
+        started = utcnow()
         listed = await query_stock(state.get("sku_id") or "")
+        await _record_tool(trace_id, "query_stock", started, listed.code or "ok")
         if not listed.ok:
             return _on_failure(intent, listed.code)
 

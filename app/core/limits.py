@@ -15,9 +15,14 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from contextvars import ContextVar
 from datetime import date
 
 _lock = threading.Lock()
+
+# 请求级用量：评测接口要的是「这一轮」的 token，不是进程日账单。
+# 存可变 dict，子任务拿到的是同一引用。
+_usage_local: ContextVar[dict | None] = ContextVar("ecom_request_usage", default=None)
 
 # IP -> 最近一分钟的请求时间戳
 _hits: dict[str, deque[float]] = {}
@@ -72,6 +77,20 @@ def _reset_daily_if_needed() -> None:
         _cost_yuan = 0.0
 
 
+def begin_usage() -> dict:
+    """开始收集一次请求的 token；返回的 dict 由调用方在结束时取走。"""
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    _usage_local.set(usage)
+    return usage
+
+
+def end_usage() -> dict | None:
+    """结束请求级收集；没有开始过返回 None。"""
+    usage = _usage_local.get()
+    _usage_local.set(None)
+    return usage
+
+
 def record_usage(
     prompt_tokens: int,
     completion_tokens: int,
@@ -79,7 +98,7 @@ def record_usage(
     price_input_per_1m: float,
     price_output_per_1m: float,
 ) -> None:
-    """累加一次 LLM 调用的估算成本（单位：元）。"""
+    """累加一次 LLM 调用的估算成本（单位：元），并更新当前请求的用量。"""
     global _cost_yuan
     delta = (
         prompt_tokens * price_input_per_1m
@@ -88,6 +107,10 @@ def record_usage(
     with _lock:
         _reset_daily_if_needed()
         _cost_yuan += delta
+    usage = _usage_local.get()
+    if usage is not None:
+        usage["prompt_tokens"] += prompt_tokens
+        usage["completion_tokens"] += completion_tokens
 
 
 def daily_cost_yuan() -> float:
