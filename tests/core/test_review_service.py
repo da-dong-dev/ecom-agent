@@ -21,7 +21,7 @@ from app.db.models import Faq, LowConfQuestion
 @pytest.fixture(autouse=True)
 def fake_kb_sync(monkeypatch):
     """审核服务测试不连 Chroma/Ollama；同步由 Task 4 的 build 测试覆盖。"""
-    async def fake_build(*, session=None):
+    async def fake_build(faq, *, session=None):
         return {
             "version": "test-version",
             "chunks": 1,
@@ -29,7 +29,7 @@ def fake_kb_sync(monkeypatch):
             "deleted": 0,
         }
 
-    monkeypatch.setattr("app.core.review.build_kb", fake_build)
+    monkeypatch.setattr("app.core.review.sync_faq", fake_build)
 
 
 async def _add(
@@ -242,10 +242,10 @@ async def test_sync_failure_keeps_approved_and_faq_pending(
         session, question="价保规则是什么", normalized="价保规则是什么"
     )
 
-    async def failing_build(*, session=None):
+    async def failing_build(faq, *, session=None):
         raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("app.core.review.build_kb", failing_build)
+    monkeypatch.setattr("app.core.review.sync_faq", failing_build)
 
     with pytest.raises(ReviewSyncError):
         await approve(canonical.id, "答案", session=session)
@@ -268,14 +268,14 @@ async def test_retry_sync_marks_written_back_after_success(
         session, question="价保规则是什么", normalized="价保规则是什么"
     )
 
-    async def failing_build(*, session=None):
+    async def failing_build(faq, *, session=None):
         raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("app.core.review.build_kb", failing_build)
+    monkeypatch.setattr("app.core.review.sync_faq", failing_build)
     with pytest.raises(ReviewSyncError):
         await approve(canonical.id, "答案", session=session)
 
-    async def success_build(*, session):
+    async def success_build(faq, *, session):
         faq = (
             await session.scalars(
                 select(Faq).where(Faq.source_question_id == canonical.id)
@@ -294,7 +294,7 @@ async def test_retry_sync_marks_written_back_after_success(
             "deleted": 0,
         }
 
-    monkeypatch.setattr("app.core.review.build_kb", success_build)
+    monkeypatch.setattr("app.core.review.sync_faq", success_build)
 
     result = await retry_sync(canonical.id, session=session)
 
@@ -312,10 +312,10 @@ async def test_retry_sync_marks_written_back_after_success(
     assert faq.kb_version == "v2"
 
     # 已 written_back 再 retry 是幂等的，不再触发 build
-    async def boom(*, session=None):
+    async def boom(faq, *, session=None):
         raise AssertionError("written_back 不应再次同步")
 
-    monkeypatch.setattr("app.core.review.build_kb", boom)
+    monkeypatch.setattr("app.core.review.sync_faq", boom)
     again = await retry_sync(canonical.id, session=session)
     assert again["status"] == "written_back"
 

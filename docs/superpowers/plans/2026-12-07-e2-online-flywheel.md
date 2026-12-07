@@ -109,6 +109,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://ecom.da-dong.com/api/review/qu
 
 ## Task 4：写回后命中验证
 
+> 已实现增量同步：审核通过只 embedding 新增 `faq-{id}`，不再全量重算 58 条静态 chunk；
+> `build_kb` 保留给初次建库和 stale 清理。审核一条从几十秒降到约 1–2 秒。
+
 **目的：** 证明 FAQ 不只是写进数据库，而是真的能被检索到。
 
 **方案 A（推荐，轻量）**

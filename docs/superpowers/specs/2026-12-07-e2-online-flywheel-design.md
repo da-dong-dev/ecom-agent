@@ -55,7 +55,7 @@ low_conf_questions（pending）
   ↓
 canonical pending（审核队列）
   ↓ 内部审核页 / CLI
-approve → faq(pending) → build_kb → Chroma
+approve → faq(pending) → 增量 sync_faq → Chroma
   ↓
 canonical written_back，kb_version 变化
   ↓
@@ -88,16 +88,17 @@ uv run python scripts/flywheel.py --limit 100
 沿用 `/#review` 页面和 `/api/review/*`：
 
 - `pending` canonical 可 approve / reject；
-- approve 写 `faq`，同步 `build_kb`；
+- approve 写 `faq`，走 `sync_faq` 增量同步（只 embedding 这一条）；
 - 同步失败保持 `approved + faq.pending`，可 retry；
 - reject 终态；
 - 不自动审核。
 
 ### 3.4 写回与命中
 
-- `build_kb` 把 `faq-{id}` chunk upsert 进 Chroma；
+- `sync_faq` 只把 `faq-{id}` chunk embedding 并 upsert 进 Chroma；
 - `faq.sync_status=synced`、`low_conf.status=written_back`；
-- `kb_version` 包含 FAQ；
+- `kb_version` 仍按「静态语料 + 全部已审核 FAQ」重算；
+- 全量 `build_kb` 只用于初次建库/清理 stale chunk，不再阻塞单条审核；
 - 下一问检索到 FAQ，`citation_ids` 中出现 `faq-*`。
 
 ## 4. 访问与安全

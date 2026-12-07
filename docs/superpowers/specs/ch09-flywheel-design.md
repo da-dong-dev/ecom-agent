@@ -4,6 +4,8 @@
 > 范围：**离线批处理 + 人工审核 + FAQ 写回 + 评测验证**；不做自动写回、实时入队、线上反馈闭环。
 > 状态：设计稿（2026-11-16）；Task 0–8 于 2026-11-17～18 完成，
 > 离线闭环与可选审核 UI 均已验收。
+> 2026-12-08 补充：审核通过改为 `sync_faq` 增量同步（只 embedding 新增 FAQ），
+> 全量 `build_kb` 仅用于初次建库/stale 清理。
 > 验收见 [ch09-flywheel-acceptance.md](../../reports/ch09-flywheel-acceptance.md)，
 > 计划见 [ch09-flywheel.md](../plans/ch09-flywheel.md)。
 

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Faq, LowConfQuestion, utcnow
 from app.db.session import async_session
-from app.kb.build import build_kb
+from app.kb.build import sync_faq
 from app.kb.loader import load_chunks
 
 logger = logging.getLogger(__name__)
@@ -182,11 +182,11 @@ async def get_detail(
 
 
 async def _sync_faq(
-    session: AsyncSession, row: LowConfQuestion
+    session: AsyncSession, row: LowConfQuestion, faq: Faq
 ) -> dict[str, Any]:
-    """调用可复用的 build；失败时保持 approved/pending，允许重试。"""
+    """只同步这一条 FAQ；失败时保持 approved/pending，允许重试。"""
     try:
-        result = await build_kb(session=session)
+        result = await sync_faq(faq, session=session)
     except Exception as exc:
         logger.exception("FAQ 同步知识库失败 review_id=%s", row.id)
         raise ReviewSyncError(
@@ -232,7 +232,7 @@ async def approve(
             raise ReviewConflict("该问题已经写过 FAQ") from exc
 
         faq_id = faq.id
-        result = await _sync_faq(s, row)
+        result = await _sync_faq(s, row, faq)
         logger.info("审核通过 review_id=%s faq_id=%s", review_id, faq_id)
         return {
             "id": row.id,
@@ -273,7 +273,7 @@ async def retry_sync(
         if row.status != "approved":
             raise ReviewConflict(f"当前状态不可同步：{row.status}")
 
-        result = await _sync_faq(s, row)
+        result = await _sync_faq(s, row, faq)
         logger.info("FAQ 重试同步 review_id=%s faq_id=%s", review_id, faq.id)
         return {
             "id": row.id,

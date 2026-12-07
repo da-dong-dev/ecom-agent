@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.core.kb_version import current_kb_version, kb_version
 from app.db.models import Faq, LowConfQuestion, utcnow
-from app.kb.build import build_kb
+from app.kb.build import build_kb, sync_faq
 from app.kb.loader import faq_chunks, load_chunks
 
 
@@ -105,6 +105,30 @@ async def test_build_merges_faq_and_marks_written_back(session):
     assert "faq-1" in client.upserted
     assert "returns#退货运费由谁承担" in client.upserted
     assert client.deleted == ["returns#旧块"]
+
+    await session.refresh(faq)
+    await session.refresh(canonical)
+    assert faq.sync_status == "synced"
+    assert faq.kb_version == expected_version
+    assert canonical.status == "written_back"
+    assert canonical.kb_ref == f"faq-{faq.id}"
+
+
+async def test_sync_faq_only_upserts_one_chunk(session):
+    canonical, faq = await _approved_faq(session)
+    client = FakeClient(existing={"returns#旧块", "faq-1"})
+
+    result = await sync_faq(faq, session=session, client=client)
+
+    expected_version = kb_version(
+        load_chunks()
+        + faq_chunks(
+            [{"id": faq.id, "question": faq.question, "answer": faq.answer}]
+        )
+    )
+    assert result["version"] == expected_version
+    assert client.upserted == [f"faq-{faq.id}"]
+    assert client.deleted == []
 
     await session.refresh(faq)
     await session.refresh(canonical)

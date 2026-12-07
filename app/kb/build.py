@@ -106,6 +106,100 @@ def _faq_dict(row: Faq) -> dict[str, Any]:
     }
 
 
+async def sync_faq(
+    faq: Faq,
+    *,
+    session: AsyncSession | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """只同步一条已审核 FAQ：embedding 1 条，upsert 1 条。
+
+    审核通过是热路径：全量 `build_kb` 每次都要重算 50+ 条静态 chunk，
+    CPU embedding 会卡几十秒。这里只处理新增/重试的 FAQ，静态语料不动。
+
+    版本仍然按「静态语料 + 全部已审核 FAQ」重算，保证 `/api/meta` 的
+    `kb_version` 与全量构建口径一致。
+    """
+    own_session = session is None
+    own_client = client is None
+    s = session if session is not None else async_session()
+    c = client if client is not None else httpx.AsyncClient(timeout=TIMEOUT)
+    try:
+        static_chunks = load_chunks()
+        if not static_chunks:
+            raise RuntimeError("没有读到任何 chunk，检查 data/kb/ 下是否有 .md")
+
+        faq_rows = list(
+            (
+                await s.scalars(
+                    select(Faq)
+                    .where(
+                        Faq.reviewed_at.is_not(None),
+                        Faq.sync_status.in_(("pending", "synced")),
+                    )
+                    .order_by(Faq.id)
+                )
+            ).all()
+        )
+        all_faq_chunks = faq_chunks([_faq_dict(row) for row in faq_rows])
+        chunks = static_chunks + all_faq_chunks
+        version = kb_version(chunks)
+        chunk = next(
+            item for item in all_faq_chunks if item["id"] == f"faq-{faq.id}"
+        )
+
+        collection_id = await ensure_collection(c)
+        embeddings = await embed_all(c, [chunk["text"]])
+        response = await c.post(
+            f"{collections_url()}/{collection_id}/upsert",
+            json={
+                "ids": [chunk["id"]],
+                "embeddings": embeddings,
+                "documents": [chunk["text"]],
+                "metadatas": [
+                    {
+                        "source": chunk["source"],
+                        "section": chunk["section"],
+                        "kind": chunk["kind"],
+                        "kb_version": version,
+                    }
+                ],
+            },
+        )
+        response.raise_for_status()
+
+        faq.sync_status = "synced"
+        faq.kb_version = version
+        if faq.source_type == "flywheel" and faq.source_question_id is not None:
+            await s.execute(
+                update(LowConfQuestion)
+                .where(LowConfQuestion.id == faq.source_question_id)
+                .values(
+                    status="written_back",
+                    kb_ref=f"faq-{faq.id}",
+                )
+            )
+        await s.commit()
+
+        logger.info(
+            "FAQ 增量同步 faq_id=%s chunk=%s version=%s",
+            faq.id,
+            chunk["id"],
+            version,
+        )
+        return {
+            "version": version,
+            "chunks": len(chunks),
+            "faq": len(faq_rows),
+            "chunk_id": chunk["id"],
+        }
+    finally:
+        if own_client:
+            await c.aclose()
+        if own_session:
+            await s.close()
+
+
 async def build_kb(
     *,
     session: AsyncSession | None = None,
