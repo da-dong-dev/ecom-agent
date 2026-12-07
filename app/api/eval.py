@@ -22,7 +22,9 @@ from pydantic import BaseModel
 
 from app.api.chat import ChatError, run_turn
 from app.config import get_settings
+from app.core import limits
 from app.core.logging import new_trace_id, trace_id_var
+from app.core.trace_query import get_trace
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,29 @@ def _raise_mapped(exc: ChatError) -> None:
         status_code=status,
         detail={"code": exc.code, "message": exc.message},
     ) from exc
+
+
+async def _tool_calls(trace_id: str) -> list[dict[str, Any]]:
+    """从本轮 trace 提取实际工具调用（只认 `tool:<name>` span）。"""
+    try:
+        trace = await get_trace(trace_id)
+    except Exception:
+        # trace 查询失败不能把评测请求打挂；最多丢工具字段
+        logger.warning("读取工具调用失败 trace=%s", trace_id, exc_info=True)
+        return []
+    if not trace:
+        return []
+    calls: list[dict[str, Any]] = []
+    for span in trace.get("spans") or []:
+        name = span.get("name") or ""
+        if not name.startswith("tool:"):
+            continue
+        attrs = span.get("attrs") or {}
+        calls.append({
+            "name": name[len("tool:"):],
+            "code": attrs.get("code") or "ok",
+        })
+    return calls
 
 
 def _signals(final: dict[str, Any]) -> dict[str, Any]:
@@ -77,22 +102,26 @@ async def eval_chat(req: EvalRequest) -> dict[str, Any]:
 
     captured: dict[str, Any] = {}
     frames: list[dict[str, Any]] = []
+    limits.begin_usage()
     try:
-        async for frame in run_turn(
-            req.message, None, trace_id, capture=captured
-        ):
-            frames.append(frame)
-    except ChatError as exc:
-        _raise_mapped(exc)
-    except (TimeoutError, httpx.TimeoutException, APITimeoutError) as exc:
-        raise HTTPException(
-            status_code=504, detail={"code": "timeout"}
-        ) from exc
-    except Exception as exc:
-        logger.exception("评测轮次失败 trace=%s", trace_id)
-        raise HTTPException(
-            status_code=500, detail={"code": "internal_error"}
-        ) from exc
+        try:
+            async for frame in run_turn(
+                req.message, None, trace_id, capture=captured
+            ):
+                frames.append(frame)
+        except ChatError as exc:
+            _raise_mapped(exc)
+        except (TimeoutError, httpx.TimeoutException, APITimeoutError) as exc:
+            raise HTTPException(
+                status_code=504, detail={"code": "timeout"}
+            ) from exc
+        except Exception as exc:
+            logger.exception("评测轮次失败 trace=%s", trace_id)
+            raise HTTPException(
+                status_code=500, detail={"code": "internal_error"}
+            ) from exc
+    finally:
+        usage = limits.end_usage()
 
     final = captured.get("final") or {}
     answer = captured.get("answer") or "".join(
@@ -136,4 +165,7 @@ async def eval_chat(req: EvalRequest) -> dict[str, Any]:
         "actions": actions,
         "violations": captured.get("violations") or [],
         "signals": _signals(final),
+        # 评测增强：本轮实际调用的工具 + 被测系统自己的 token
+        "tool_calls": await _tool_calls(trace_id),
+        "usage": usage,
     }
