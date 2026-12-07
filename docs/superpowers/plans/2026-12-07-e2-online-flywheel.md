@@ -1,6 +1,7 @@
 # 实施计划：E2 线上数据飞轮
 
 > 2026-12-07。对应 spec：`specs/2026-12-07-e2-online-flywheel-design.md`。
+> 状态：已验收（2026-12-08），报告 `docs/reports/e2-online-flywheel-acceptance.md`。
 > 前置：Ch09 已合并并验收；不重复实现落池/标准化/审核/写回。
 > 目标：在服务器和 public demo 上跑通一次“线上触发 → 人工审核 → 在线命中”。
 
